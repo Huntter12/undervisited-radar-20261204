@@ -82,6 +82,10 @@ def _features(g, wk):
     prev3 = _mean(d, -6, -3)
     mean = sum(d) / n if n else 0.0
     fav = min(g.get("favorites") or 0, visits) / visits if visits > 0 else 0.0
+    # Favorites share in the practice snapshots tops out at ~0.20; clamp
+    # so a (legal but out-of-distribution) share near 1.0 cannot blow up
+    # the standardised score and force a junk pick.
+    fav = min(max(fav, 0.0), 0.20)
     nz = sum(1 for v in d if v > 0)
     s = _log_slope(d)
     sc = min(max(s, 0.0), 0.20)
@@ -146,7 +150,11 @@ def rank(snapshot):
         feats = _features(g, wk)
         z = B0
         for w, mu, sd, x in zip(W, MU, SD, feats):
-            z += w * (x - mu) / sd
+            # Clip each standardised input: a legal but far-out-of-
+            # distribution value must not dominate the score.
+            zs = (x - mu) / sd
+            zs = -5.0 if zs < -5.0 else (5.0 if zs > 5.0 else zs)
+            z += w * zs
         p = 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, z))))
         scored.append((p, gid))
     scored.sort(key=lambda t: (-t[0], t[1]))
