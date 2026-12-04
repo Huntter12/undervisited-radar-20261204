@@ -62,6 +62,11 @@ P_MIN = 0.10
 WK_EMPTY = 0.89
 CAPS = (4, 7, 10)  # quiet, normal, viral
 
+# Decay weights of the 30-day projection, exp(-t/20) for t = 0..29.
+# Precomputed once: every game's projection reuses them instead of
+# recomputing 30 exponentials per game.
+DECAY = [math.exp(-t / 20.0) for t in range(30)]
+
 
 def _mean(xs):
     return sum(xs) / len(xs) if xs else 0.0
@@ -143,7 +148,7 @@ def features(g, wk):
         sc = 0.20
     s = 0.0
     for t in range(30):
-        s += math.exp(sc * t) * math.exp(-t / 20.0)
+        s += math.exp(sc * t) * DECAY[t]
     proj = last3 * s
     f9 = math.log1p(proj)
     visits = g["visits"]
