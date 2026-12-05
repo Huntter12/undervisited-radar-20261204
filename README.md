@@ -1,71 +1,74 @@
-# Undervisited Radar — sustained-growth breakout forecaster
+# Undervisited Radar v2
 
-[![make.fun](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/badge.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![make.fun](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/entry.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![make.fun bounty](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/badge.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![live entry](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/live.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 
-Entry for the make.fun bounty
-[Undervisited Radar: Rank the Next Roblox Breakout](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-($500 total, 15 paid places). `main.py` reads one snapshot of Roblox game
-records and ranks the under-25k-visit games most likely to pass 100,000
-visits within the following 30 days.
+A program that reads one snapshot of Roblox game records and ranks the
+under-25,000-visit titles most likely to pass 100,000 visits within the next
+30 days — the likeliest first, at most 10 picks.
 
 ## How it works
 
-A logistic regression (17 features, L2 = 1.0) fitted offline on the 12 public
-practice weeks. The week kind is read off the snapshot itself — the median
-last7/prev7 daily-visit ratio of established (≥25k visits) games — and a dead
-week (ratio < 0.89) answers `[]`. Otherwise games with P(breakout) ≥ 0.10 are
-emitted, likeliest first, capped by week kind (quiet 4 / normal 7 / viral 10).
+A logistic regression over 24 features, fitted on the 12 public practice
+weeks (2,325 eligible games, 68 breakouts). The base features capture
+growth slopes (14-day and 7-day, computed over days with visits only, so a
+new launch's pre-release zeros cannot fake a slope), recent-vs-previous-week
+and last-3-days momentum, elevation above the 14-day mean, the current daily
+level, and a decayed 30-day projection of the last-3 daily rate toward the
+100,000-visit bar — plus favorites share, session length, age, and the week
+kind itself.
 
-Features per game: 14-day and 7-day log daily-visit slopes (computed over
-days with visits only — pre-release zero days would inflate a young game's
-slope ~10x), log last7/prev7 and last3/prev3 ratios (floored denominators,
-capped at 10), momentum, elevation, log1p levels, a decayed 30-day
-projection and its margin to the 100k bar, favorites share (clamped to 0.20),
-session minutes, log age, a young-game flag, the week-kind proxy, spike
-ratio, and the count of nonzero days. Inputs are standardised on the
-practice pool and clipped to ±5σ.
+Version 2 adds sustained-vs-spike discrimination, the failure mode the
+blind round 1 result exposed (rank 5,019 / 6,338): the previous model could
+not tell a one-day viral spike from a steady climber. Five new features
+measure it directly:
 
-## Results (reference checker, all 13 public examples)
+- **recency of the week's max day** — a climber's best day is yesterday; a
+  spike's best day is already days old (59% of practice breakouts peak on
+  the most recent day, vs 23% of non-breakouts);
+- **consistency** — the share of nonzero last-7 days above the 14-day
+  nonzero median (strongest for established games);
+- **late-week momentum** — last 3 days vs the 4 days before them inside the
+  last week;
+- **corroboration** — favorites share and session length multiplied by
+  positive growth: a real breakout's favorites and session time rise with
+  its visits; a spike's do not (the strongest single discriminators in the
+  practice data, and decisive for one-day launches).
 
-| case | score | bar | | case | score | bar |
-|---|---|---|---|---|---|---|
-| ex1 | 1.0000 | 1.0 pass | | p07 | 0.6403 | 0.4 pass |
-| p01 | 0.0000 | 0.4 fail | | p08 | 0.9306 | 0.4 pass |
-| p02 | 0.3904 | 0.4 fail | | p09 | 0.8416 | 0.4 pass |
-| p03 | 0.7654 | 0.4 pass | | p10 | 1.0000 | 0.4 pass |
-| p04 | 0.4123 | 0.4 pass | | p11 | 1.0000 | 0.4 pass |
-| p05 | 0.4935 | 0.4 pass | | p12 | 1.0000 | 0.4 pass |
-| p06 | 0.5546 | 0.4 pass | | | | |
+The week kind comes from the snapshot itself: the median last7/prev7
+daily-visit ratio of established (≥25,000 visits) games. Below 0.89 the
+platform is in a no-breakout week and the answer is empty. Otherwise the
+model emits games with breakout probability ≥ 0.08, capped at 4 / 7 / 10
+picks for quiet / normal / viral weeks.
 
-**11/13 pass, practice mean 0.6691.** Every case runs in 57–293 ms wall
-(cap 2,000 ms) and two runs are byte-identical. p01 (both breakouts
-near-invisible at snapshot) and p02 (one breakout missed, the other ranked
-first) are the accepted failures.
+## Validation
 
-## Run it
+Reference-checker replay over all 13 public examples (bar 1.0 for ex1,
+0.4 for the practice weeks) — see the run log for the per-case table.
+Every case runs in well under the 2 s cap including interpreter start, two
+runs are byte-identical, and malformed or empty input exits 0 with an empty
+list.
+
+## How to run
 
 ```sh
-MAKEFUN_INPUT_DIR=/path/to/in MAKEFUN_OUTPUT_DIR=/path/to/out \
+mkdir -p /tmp/radar-in /tmp/radar-out
+cp <snapshot>.in /tmp/radar-in/
+MAKEFUN_INPUT_DIR=/tmp/radar-in MAKEFUN_OUTPUT_DIR=/tmp/radar-out \
   python3 -P -s main.py
+cat /tmp/radar-out/<snapshot>.out
 ```
 
-One `<id>.in` snapshot per run; the answer lands in `<id>.out` as
-`{"ranked": ["g123", ...]}` (at most 10 ids, empty list allowed). Python
-3.13 stdlib only — no third-party packages, no network. The program writes
-only to `$MAKEFUN_OUTPUT_DIR`, never beside itself.
+## How to test
 
-## Test it
-
-Score one case against the kit's reference checker (from the kit directory):
+Score one answer with the kit's reference checker (from the unpacked kit):
 
 ```sh
 node examples/reference/checker/pack/main.ts \
-  examples/reference/p02.in examples/reference/p02.out /tmp/out/p02.out
+  examples/reference/p01.in examples/reference/p01.out \
+  /tmp/radar-out/p01.out
 ```
 
-## Files
+## License
 
-- `main.py` — the entrypoint (stdlib only).
-- `README.md` — this file.
-- `LICENSE` — MIT.
+MIT — see [LICENSE](LICENSE).
